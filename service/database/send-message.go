@@ -42,13 +42,13 @@ func (db *appdbimpl) SendMessage(req SendMessageRequest) (int, error) {
 
 	if req.ReplyTo != nil {
 		res, err = db.c.Exec(
-			"INSERT INTO Messaggi (utente, conversazione, istante, contenuto, is_immagine, is_inoltrato, is_eliminato, risposta_a, stato) VALUES (?, ?, ?, ?, ?, 0, 0, ?, 'sent')",
-			req.SenderID, req.ConversationID, currentTime, req.Content, req.IsImage, *req.ReplyTo,
+			"INSERT INTO Messaggi (utente, conversazione, istante, contenuto, is_immagine, is_inoltrato, is_eliminato, risposta_a, stato) VALUES (?, ?, ?, ?, ?, ?, 0, ?, 'sent')",
+			req.SenderID, req.ConversationID, currentTime, req.Content, req.IsImage, req.IsForwarded, *req.ReplyTo,
 		)
 	} else {
 		res, err = db.c.Exec(
-			"INSERT INTO Messaggi (utente, conversazione, istante, contenuto, is_immagine, is_inoltrato, is_eliminato, stato) VALUES (?, ?, ?, ?, ?, 0, 0, 'sent')",
-			req.SenderID, req.ConversationID, currentTime, req.Content, req.IsImage,
+			"INSERT INTO Messaggi (utente, conversazione, istante, contenuto, is_immagine, is_inoltrato, is_eliminato, stato) VALUES (?, ?, ?, ?, ?, ?, 0, 'sent')",
+			req.SenderID, req.ConversationID, currentTime, req.Content, req.IsImage, req.IsForwarded,
 		)
 	}
 

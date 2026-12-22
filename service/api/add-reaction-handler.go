@@ -46,8 +46,8 @@ func (rt *_router) addReaction(w http.ResponseWriter, r *http.Request, ps httpro
 	emojiStr := strings.TrimSpace(req.Emoji)
 	emojiLen := utf8.RuneCountInString(emojiStr)
 
-	if emojiLen < 1 || emojiLen > 8 {
-		ctx.Logger.Warning("Lunghezza emoji non conforme (richiesta tra 1 e 8)")
+	if emojiLen < 1 || emojiLen > 32 {
+		ctx.Logger.Warning("Lunghezza emoji non conforme (richiesta tra 1 e 32)")
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}

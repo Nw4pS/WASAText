@@ -58,16 +58,19 @@ paths:
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  type: object
-                  properties:
-                    username:
-                      type: string
-                      description: username dell'utente
-                    proPic:
-                      type: string
-                      description: foto profilo dell'utente
+                type: object
+                properties:
+                  users:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        username:
+                          type: string
+                          description: username dell'utente
+                        proPic:
+                          type: string
+                          description: foto profilo dell'utente
 
   /users/me/name:
     put:
@@ -133,25 +136,31 @@ paths:
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  type: object
-                  properties:
-                    id:
-                      type: integer
-                      description: id della conversazione (ID utente o ID gruppo)
-                    name:
-                      type: string
-                      description: nome della conversazione (altro utente o gruppo)
-                    picture:
-                      type: string
-                    lastMessageDate:
-                      type: string
-                      format: date-time
-                    lastMessagePreview:
-                      type: string
-                    isGroup:
-                      type: boolean
+                type: object
+                properties:
+                  conversations:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                          description: id della conversazione (ID utente o ID gruppo)
+                        name:
+                          type: string
+                          description: nome della conversazione (altro utente o gruppo)
+                        picture:
+                          type: string
+                        lastMessageDate:
+                          type: string
+                          format: date-time
+                        lastMessagePreview:
+                          type: string
+                        isGroup:
+                          type: boolean
+                        unreadCount:
+                          type: integer
+                          description: numero di messaggi ricevuti non ancora letti nella conversazione
     post:
       tags: ["conversations"]
       summary: crea o recupera una chat diretta con un utente
@@ -204,51 +213,54 @@ paths:
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  type: object
-                  properties:
-                    id:
-                      type: integer
-                    user:
-                      type: string
-                    conversation:
-                      type: integer
-                    timestamp:
-                      type: string
-                      format: date-time
-                    content:
-                      type: string
-                    isImage:
-                      type: boolean
-                    isForwarded:
-                      type: booleanì
-                    answerTo:
-                      description: id del messaggio a cui questo messaggio risponde
-                      type: integer
-                    isDeleted:
-                      type: boolean
-                    state:
-                      type: string
-                      enum:
-                      - sent
-                      - received
-                      - read
-                    reactions:
-                      type: array
-                      items:
-                        type: object
-                        properties:
-                          id:
-                            type: integer
-                          user:
-                            type: string
-                          content:
-                            type: string
-                            description: emoji usata per la reazione
-                            example: "👍"
-                            minLength: 1
-                            maxLength: 8
+                type: object
+                properties:
+                  messages:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id:
+                          type: integer
+                        user:
+                          type: string
+                        conversation:
+                          type: integer
+                        timestamp:
+                          type: string
+                          format: date-time
+                        content:
+                          type: string
+                        isImage:
+                          type: boolean
+                        isForwarded:
+                          type: boolean
+                        answerTo:
+                          description: id del messaggio a cui questo messaggio risponde
+                          type: integer
+                        isDeleted:
+                          type: boolean
+                        state:
+                          type: string
+                          enum:
+                          - sent
+                          - received
+                          - read
+                        reactions:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              id:
+                                type: integer
+                              user:
+                                type: string
+                              content:
+                                type: string
+                                description: emoji usata per la reazione
+                                example: "👍"
+                                minLength: 1
+                                maxLength: 32
     post:
       tags: ["messages"]
       summary: Invia un messaggio
@@ -365,7 +377,7 @@ paths:
                   description: emoji usata per la reazione
                   example: "👍"
                   minLength: 1
-                  maxLength: 8
+                  maxLength: 32
               required:
                 - emoji
       responses:
@@ -495,12 +507,19 @@ paths:
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  type: string
-                  example: "Maria"
+                type: object
+                properties:
+                  members:
+                    type: array
+                    items:
+                      type: string
+                      example: "Maria"
         '403':
           description: operazione negata, l'utente non fa parte del gruppo
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         '401':
           $ref: "#/components/responses/Unauthorized"
     post:
@@ -562,11 +581,27 @@ components:
         message: { type: string }
         url: { type: string }
 
+    ErrorResponse:
+      type: object
+      description: Risposta di errore standard
+      properties:
+        error:
+          type: string
+          description: Messaggio descrittivo dell'errore
+
   responses:
     Unauthorized:
       description: The access token is missing or it's expired
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
     BadRequest:
       description: The request was not compliant with the documentation (eg. missing fields, etc)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
     InternalServerError:
       description: The server encountered an internal error. Further info in server logs
 

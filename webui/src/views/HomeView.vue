@@ -1,5 +1,5 @@
 <template>
-  <div class="container-fluid vh-100 d-flex flex-column p-0">
+  <div class="container-fluid vh-100 d-flex flex-column p-0" @click="chiudiTuttiIMenu">
     <!-- Header superiore -->
     <header class="bg-primary text-white p-2 px-3 d-flex justify-content-between align-items-center shadow-sm">
       <h5 class="m-0 fw-bold">WASAText</h5>
@@ -145,7 +145,7 @@
         </div>
 
         <!-- Finestra della chat attiva -->
-        <div v-else class="d-flex flex-column h-100">
+        <div v-else class="d-flex flex-column h-100 overflow-hidden">
           
           <!-- Header della chat attiva: foto e titolo resi interattivi se è un gruppo -->
         <div class="p-3 border-bottom d-flex align-items-center justify-content-between bg-light">
@@ -248,7 +248,7 @@
                     <!-- 1. Emoji rapide (PUT /messages/{id}/reactions) -->
                     <div class="px-2 py-1 border-bottom">
                       <span class="small text-muted d-block" style="font-size: 0.7rem;">Reagisci:</span>
-                      <div class="d-flex gap-1">
+                      <div class="d-flex gap-1 align-items-center">
                         <button 
                           v-for="emoji in ['👍', '❤️', '😂', '😮', '😢', '🔥']" 
                           :key="emoji"
@@ -258,7 +258,21 @@
                         >
                           {{ emoji }}
                         </button>
+                        <button
+                          type="button"
+                          class="btn btn-sm btn-outline-secondary py-0 px-1 emoji-more-btn"
+                          title="Altre emoji"
+                          @click.stop="toggleMenuEmojiReazione"
+                        >
+                          +
+                        </button>
                       </div>
+                      <EmojiPickerMenu
+                        v-if="mostraMenuEmojiReazione"
+                        class="mt-2"
+                        titolo="Tutte le emoji"
+                        @seleziona="aggiungiReazione(msg.id, $event)"
+                      />
                     </div>
 
                     <!-- 2. Rimuovi reazione propria (DELETE /messages/{id}/reactions) -->
@@ -387,7 +401,13 @@
               </button>
             </div>
 
-            <div class="p-3">
+            <div class="p-3 position-relative">
+              <EmojiPickerMenu
+                v-if="mostraMenuEmojiChat"
+                class="chat-emoji-menu"
+                titolo="Aggiungi emoji al messaggio"
+                @seleziona="inserisciEmojiInChat"
+              />
               <form @submit.prevent="inviaMessaggio" class="input-group">
                 <input 
                   type="file" 
@@ -406,7 +426,18 @@
                   📷
                 </button>
 
+                <button
+                  type="button"
+                  class="btn btn-outline-secondary"
+                  title="Inserisci emoji"
+                  :disabled="caricamentoMessaggi || !!immagineSelezionata"
+                  @click.stop="toggleMenuEmojiChat"
+                >
+                  😊
+                </button>
+
                 <input 
+                  ref="inputMessaggio"
                   type="text" 
                   class="form-control" 
                   :placeholder="immagineSelezionata ? 'Premi Invia per spedire l\'immagine...' : 'Scrivi un messaggio...'" 
@@ -489,6 +520,7 @@ import ConversationItem from '../components/ConversationItem.vue';
 import NewGroupModal from '../components/NewGroupModal.vue';
 import ProfileModal from '../components/ProfileModal.vue';
 import GroupInfoModal from '../components/GroupInfoModal.vue';
+import EmojiPickerMenu from '../components/EmojiPickerMenu.vue';
 
 export default {
   name: 'HomeView',
@@ -496,7 +528,8 @@ export default {
     ConversationItem,
     NewGroupModal,
     ProfileModal,
-    GroupInfoModal
+    GroupInfoModal,
+    EmojiPickerMenu
   },
   data() {
     return {
@@ -517,12 +550,26 @@ export default {
       nuovoMessaggio: '',
       caricamentoMessaggi: false,
       menuApertoId: null,           // Memorizza quale messaggio ha il menu ⋮ aperto
+      mostraMenuEmojiReazione: false, // Visibilità menu emoji esteso nel menu messaggio
+      mostraMenuEmojiChat: false,   // Visibilità menu emoji nella barra della chat
       messaggioRisposta: null,      // Oggetto messaggio a cui si risponde
       mostraModaleInoltro: false,   // Visibilità modale inoltro
       messaggioDaInoltrareId: null,  // ID del messaggio da inoltrare
       immagineSelezionata: null,
-      nomeFileImmagine: ''
+      nomeFileImmagine: '',
+      pollingTimer: null,           // ID del timer setInterval per lo short polling
+      pollingInCorso: false         // Evita sovrapposizione di richieste di polling
     };
+  },
+  mounted() {
+    this.scaricaConversazioni();
+    this.caricaMioProfilo();
+    this.avviaPolling();
+    document.addEventListener('visibilitychange', this.gestisciVisibilitaPagina);
+  },
+  beforeUnmount() {
+    this.fermaPolling();
+    document.removeEventListener('visibilitychange', this.gestisciVisibilitaPagina);
   },
   methods: {
     recuperaMessaggioOriginale(idMessaggio) {
@@ -531,10 +578,32 @@ export default {
     },   
   // Apertura/Chiusura menu messaggio⋮
     toggleMenuMessaggio(id) {
+      this.mostraMenuEmojiChat = false;
+      this.mostraMenuEmojiReazione = false;
       this.menuApertoId = this.menuApertoId === id ? null : id;
     },
     chiudiMenuMessaggio() {
       this.menuApertoId = null;
+      this.mostraMenuEmojiReazione = false;
+    },
+    toggleMenuEmojiReazione() {
+      this.mostraMenuEmojiReazione = !this.mostraMenuEmojiReazione;
+    },
+    toggleMenuEmojiChat() {
+      this.chiudiMenuMessaggio();
+      this.mostraMenuEmojiChat = !this.mostraMenuEmojiChat;
+    },
+    chiudiTuttiIMenu() {
+      this.chiudiMenuMessaggio();
+      this.mostraMenuEmojiChat = false;
+    },
+    inserisciEmojiInChat(emoji) {
+      this.nuovoMessaggio += emoji;
+      this.$nextTick(() => {
+        if (this.$refs.inputMessaggio) {
+          this.$refs.inputMessaggio.focus();
+        }
+      });
     },
 
     // Rispondi
@@ -548,7 +617,7 @@ export default {
       this.chiudiMenuMessaggio();
       try {
         await api.put(`/messages/${messaggioId}/reactions`, { emoji });
-        await this.apriChat(this.idChatAttiva);
+        await this.aggiornaMessaggiChatAttiva();
       } catch (err) {
         console.error("Errore aggiunta reazione:", err);
       }
@@ -565,9 +634,73 @@ export default {
       this.chiudiMenuMessaggio();
       try {
         await api.delete(`/messages/${messaggioId}/reactions`);
-        await this.apriChat(this.idChatAttiva);
+        await this.aggiornaMessaggiChatAttiva();
       } catch (err) {
         console.error("Errore rimozione reazione:", err);
+      }
+    },
+
+    // Aggiorna i messaggi della chat attiva senza mostrare lo spinner né resettare lo scroll
+    async aggiornaMessaggiChatAttiva() {
+      const chatId = this.idChatAttiva;
+      if (!chatId) return;
+
+      const box = this.$refs.areaMessaggi;
+      const eraInFondo = box ? (box.scrollHeight - box.scrollTop - box.clientHeight < 60) : false;
+      const ultimoIdPrecedente = this.messaggi.length > 0 ? this.messaggi[this.messaggi.length - 1].id : null;
+
+      try {
+        const res = await api.get(`/conversations/${chatId}/messages`);
+        // Evita race condition se nel frattempo l'utente ha cambiato chat
+        if (this.idChatAttiva !== chatId) return;
+
+        const messaggiRicevuti = Array.isArray(res.data?.messages) ? res.data.messages : [];
+        const nuoviMessaggi = [...messaggiRicevuti].reverse();
+        const nuovoUltimoId = nuoviMessaggi.length > 0 ? nuoviMessaggi[nuoviMessaggi.length - 1].id : null;
+
+        this.messaggi = nuoviMessaggi;
+
+        if (eraInFondo && nuovoUltimoId !== ultimoIdPrecedente) {
+          this.$nextTick(() => {
+            requestAnimationFrame(() => this.scrollInBasso());
+          });
+        }
+      } catch (err) {
+        console.error("Errore aggiornamento messaggi chat attiva:", err);
+      }
+    },
+
+    // Gestione short polling (aggiornamento periodico silenzioso ogni 3 secondi)
+    avviaPolling() {
+      if (this.pollingTimer) return;
+      this.pollingTimer = setInterval(() => {
+        this.eseguiPolling();
+      }, 3000);
+    },
+
+    fermaPolling() {
+      if (this.pollingTimer) {
+        clearInterval(this.pollingTimer);
+        this.pollingTimer = null;
+      }
+    },
+
+    gestisciVisibilitaPagina() {
+      if (!document.hidden) {
+        this.eseguiPolling();
+      }
+    },
+
+    async eseguiPolling() {
+      if (this.pollingInCorso || document.hidden || !localStorage.getItem('token')) return;
+      this.pollingInCorso = true;
+      try {
+        if (this.idChatAttiva && !this.caricamentoMessaggi) {
+          await this.aggiornaMessaggiChatAttiva();
+        }
+        await this.scaricaConversazioni(true);
+      } finally {
+        this.pollingInCorso = false;
       }
     },
 
@@ -612,11 +745,13 @@ export default {
       }
     },
     // 1. Scarica la lista delle conversazioni (GET /conversations)
-    async scaricaConversazioni() {
-      this.caricamentoChat = true;
+    async scaricaConversazioni(silenzioso = false) {
+      if (!silenzioso) {
+        this.caricamentoChat = true;
+      }
       try {
         const risposta = await api.get('/conversations');
-        let chatRicevute = risposta.data || [];
+        let chatRicevute = Array.isArray(risposta.data?.conversations) ? risposta.data.conversations : [];
         
         chatRicevute.sort((a, b) => {
           if (!a.lastMessageDate) return 1;
@@ -633,7 +768,9 @@ export default {
       } catch (e) {
         console.error("Errore durante il download delle conversazioni", e);
       } finally {
-        this.caricamentoChat = false;
+        if (!silenzioso) {
+          this.caricamentoChat = false;
+        }
       }
     },
 
@@ -648,19 +785,32 @@ export default {
       
       try {
         const res = await api.get(`/conversations/${id}/messages`);
-        this.messaggi = [...(res.data || [])].reverse();
-        this.$nextTick(() => this.scrollInBasso());
+        const messaggiRicevuti = Array.isArray(res.data?.messages) ? res.data.messages : [];
+        this.messaggi = [...messaggiRicevuti].reverse();
+
+        // Azzera subito il contatore non letti sulla conversazione appena aperta
+        const convAperta = this.conversazioni.find(c => c.id === id);
+        if (convAperta) {
+          convAperta.unreadCount = 0;
+        }
+        if (this.chatAttivaInfo && this.chatAttivaInfo.id === id) {
+          this.chatAttivaInfo.unreadCount = 0;
+        }
       } catch (e) {
         console.error("Errore nel recupero dei messaggi:", e);
         alert("Impossibile caricare i messaggi della conversazione.");
       } finally {
         this.caricamentoMessaggi = false;
+        this.$nextTick(() => {
+          requestAnimationFrame(() => this.scrollInBasso());
+        });
       }
     },
 
     // 3. Invio di un nuovo messaggio (POST /conversations/{id}/messages)
     async inviaMessaggio() {
       if ((!this.nuovoMessaggio.trim() && !this.immagineSelezionata) || !this.idChatAttiva) return;
+      this.mostraMenuEmojiChat = false;
 
       const isImage = !!this.immagineSelezionata;
       const contenuto = isImage ? this.immagineSelezionata : this.nuovoMessaggio.trim();
@@ -753,11 +903,14 @@ export default {
       if (!this.mioUsername) return;
       try {
         const res = await api.get(`/users?username=${encodeURIComponent(this.mioUsername)}`);
-        if (Array.isArray(res.data) && res.data.length > 0) {
-          const mioUtente = res.data[0];
-          this.miaFoto = mioUtente.proPic || '';
-          if (this.miaFoto) {
-            localStorage.setItem('proPic', this.miaFoto);
+        const listaUtenti = res.data?.users;
+        if (Array.isArray(listaUtenti) && listaUtenti.length > 0) {
+          const mioUtente = listaUtenti.find(u => (u.username || u.Username) === this.mioUsername);
+          if (mioUtente) {
+            this.miaFoto = mioUtente.proPic || '';
+            if (this.miaFoto) {
+              localStorage.setItem('proPic', this.miaFoto);
+            }
           }
         }
       } catch (err) {
@@ -783,7 +936,7 @@ export default {
       try {
         const url = query ? `/users?username=${encodeURIComponent(query)}` : '/users';
         const res = await api.get(url);
-        const lista = Array.isArray(res.data) ? res.data : [];
+        const lista = Array.isArray(res.data?.users) ? res.data.users : [];
 
         this.utentiTrovati = lista.filter(u => {
           const nome = u.username || u.Username;
@@ -861,18 +1014,14 @@ export default {
     },
 
     logout() {
+      this.fermaPolling();
       this.mostraModaleProfilo = false;
       localStorage.removeItem('token');
       localStorage.removeItem('username');
       localStorage.removeItem('proPic');
       this.$router.push('/login');
     }
-  },
-  mounted() {
-    this.scaricaConversazioni();
-    this.caricaMioProfilo();
-  },
-
+  }
 };
 
 </script>
@@ -912,6 +1061,16 @@ export default {
 }
 .emoji-btn:hover {
   transform: scale(1.25);
+}
+.emoji-more-btn {
+  line-height: 1.2;
+  font-weight: 600;
+}
+.chat-emoji-menu {
+  position: absolute;
+  bottom: 100%;
+  left: 1rem;
+  margin-bottom: 0.35rem;
 }
 
 .modal-overlay {

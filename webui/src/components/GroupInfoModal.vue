@@ -15,8 +15,8 @@
           title="Clicca per cambiare l'immagine del gruppo"
         >
           <img
-            v-if="fotoAttuale"
-            :src="fotoAttuale"
+            v-if="fotoPreview"
+            :src="fotoPreview"
             class="rounded-circle shadow-sm border group-img"
             alt="Foto Gruppo"
           />
@@ -34,18 +34,38 @@
         <input 
           type="file" 
           ref="fileInputGruppo" 
-          @change="caricaFotoGruppo" 
+          @change="selezionaFotoGruppo" 
           accept="image/*" 
           class="d-none" 
         />
-        <button 
-          type="button" 
-          class="btn btn-sm btn-outline-secondary" 
-          @click="apriSelettoreFoto"
-          :disabled="inCaricamentoFoto"
-        >
-          {{ inCaricamentoFoto ? 'Caricamento foto...' : 'Cambia foto gruppo' }}
-        </button>
+        <div class="d-flex flex-wrap justify-content-center gap-2">
+          <button 
+            type="button" 
+            class="btn btn-sm btn-outline-secondary" 
+            @click="apriSelettoreFoto"
+            :disabled="inCaricamentoFoto"
+          >
+            Cambia foto gruppo
+          </button>
+          <button
+            v-if="fotoSelezionata"
+            type="button"
+            class="btn btn-sm btn-primary"
+            :disabled="inCaricamentoFoto"
+            @click="salvaFotoGruppo"
+          >
+            {{ inCaricamentoFoto ? 'Salvataggio...' : 'Salva Foto' }}
+          </button>
+          <button
+            v-if="fotoSelezionata"
+            type="button"
+            class="btn btn-sm btn-outline-danger"
+            :disabled="inCaricamentoFoto"
+            @click="rimuoviFotoSelezionata"
+          >
+            Rimuovi
+          </button>
+        </div>
       </div>
 
       <!-- Modifica Nome del Gruppo (PUT /groups/{id}/name) -->
@@ -195,6 +215,7 @@ export default {
     return {
       nuovoNome: '',
       fotoAttuale: '',
+      fotoSelezionata: '',
       membri: [],
       tuttiGliUtenti: [],
       membriDaAggiungere: [],
@@ -218,11 +239,15 @@ export default {
         if (nuovoValore) {
           this.nuovoNome = nuovoValore.name || '';
           this.fotoAttuale = nuovoValore.picture || '';
+          this.fotoSelezionata = '';
         }
       }
     }
   },
   computed: {
+    fotoPreview() {
+      return this.fotoSelezionata || this.fotoAttuale;
+    },
     puoSalvareNome() {
       const nomeTrim = this.nuovoNome.trim();
       return nomeTrim.length > 0 && nomeTrim !== this.gruppo.name;
@@ -250,45 +275,56 @@ export default {
       }, 3000);
     },
 
-    // 1. Modifica Foto Gruppo (PUT /groups/{id}/photo)
-    async caricaFotoGruppo(event) {
+    // 1. Selezione e Salvataggio Foto Gruppo (PUT /groups/{id}/photo)
+    selezionaFotoGruppo(event) {
       const file = event.target.files[0];
       if (!file) return;
 
       this.messaggioErrore = '';
-      this.inCaricamentoFoto = true;
-
       const reader = new FileReader();
-      reader.onload = async () => {
-        try {
-          const base64Data = reader.result;
-          await api.put(`/groups/${this.gruppo.id}/photo`, {
-            picture: base64Data
-          });
-
-          this.fotoAttuale = base64Data;
-          this.mostraSuccessoTemporaneo('Foto del gruppo aggiornata!');
-
-          this.$emit('gruppoAggiornato', {
-            id: this.gruppo.id,
-            name: this.nuovoNome,
-            picture: base64Data
-          });
-        } catch (err) {
-          console.error("Errore aggiornamento foto gruppo:", err);
-          this.messaggioErrore = "Impossibile aggiornare la foto del gruppo.";
-        } finally {
-          this.inCaricamentoFoto = false;
-          event.target.value = '';
-        }
+      reader.onload = () => {
+        this.fotoSelezionata = reader.result;
+        event.target.value = '';
       };
-
       reader.onerror = () => {
         this.messaggioErrore = "Errore durante la lettura del file immagine.";
-        this.inCaricamentoFoto = false;
+        event.target.value = '';
       };
-
       reader.readAsDataURL(file);
+    },
+
+    rimuoviFotoSelezionata() {
+      this.fotoSelezionata = '';
+      this.messaggioErrore = '';
+    },
+
+    async salvaFotoGruppo() {
+      if (!this.fotoSelezionata) return;
+
+      this.messaggioErrore = '';
+      this.inCaricamentoFoto = true;
+
+      try {
+        const base64Data = this.fotoSelezionata;
+        await api.put(`/groups/${this.gruppo.id}/photo`, {
+          picture: base64Data
+        });
+
+        this.fotoAttuale = base64Data;
+        this.fotoSelezionata = '';
+        this.mostraSuccessoTemporaneo('Foto del gruppo aggiornata!');
+
+        this.$emit('gruppoAggiornato', {
+          id: this.gruppo.id,
+          name: this.nuovoNome,
+          picture: base64Data
+        });
+      } catch (err) {
+        console.error("Errore aggiornamento foto gruppo:", err);
+        this.messaggioErrore = "Impossibile aggiornare la foto del gruppo.";
+      } finally {
+        this.inCaricamentoFoto = false;
+      }
     },
 
     // 2. Modifica Nome Gruppo (PUT /groups/{id}/name)
@@ -329,7 +365,7 @@ export default {
       this.caricamentoMembri = true;
       try {
         const res = await api.get(`/groups/${this.gruppo.id}/members`);
-        this.membri = Array.isArray(res.data) ? res.data : [];
+        this.membri = Array.isArray(res.data?.members) ? res.data.members : [];
       } catch (err) {
         console.error("Errore nel recupero partecipanti del gruppo:", err);
         this.membri = [];
@@ -352,7 +388,7 @@ export default {
         const q = this.queryRicerca.trim();
         const url = q ? `/users?username=${encodeURIComponent(q)}` : '/users';
         const res = await api.get(url);
-        this.tuttiGliUtenti = Array.isArray(res.data) ? res.data : [];
+        this.tuttiGliUtenti = Array.isArray(res.data?.users) ? res.data.users : [];
       } catch (err) {
         console.error("Errore nel recupero utenti:", err);
       } finally {

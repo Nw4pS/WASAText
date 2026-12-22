@@ -17,6 +17,7 @@ type conversationResponse struct {
 	LastMessageDate    string `json:"lastMessageDate"`
 	LastMessagePreview string `json:"lastMessagePreview"`
 	IsGroup            bool   `json:"isGroup"`
+	UnreadCount        int    `json:"unreadCount"`
 }
 
 func (rt *_router) getMyConversations(w http.ResponseWriter, r *http.Request, ps httprouter.Params, ctx reqcontext.RequestContext) {
@@ -46,11 +47,16 @@ func (rt *_router) getMyConversations(w http.ResponseWriter, r *http.Request, ps
 			LastMessageDate:    c.LastMessageDate,
 			LastMessagePreview: c.LastMessagePreview,
 			IsGroup:            c.IsGroup,
+			UnreadCount:        c.UnreadCount,
 		})
 	}
 
-	// risposta 204 successo
+	// risposta 200 successo
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(resp)
+	_ = json.NewEncoder(w).Encode(struct {
+		Conversations []conversationResponse `json:"conversations"`
+	}{
+		Conversations: resp,
+	})
 }

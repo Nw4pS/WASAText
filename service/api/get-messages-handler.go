@@ -44,11 +44,11 @@ func (rt *_router) getConversation(w http.ResponseWriter, r *http.Request, ps ht
 		return
 	}
 
-	// 4. Risposta di successo con status 200 OK e array JSON
+	// 4. Risposta di successo con status 200 OK e oggetto JSON
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 
-	if err := json.NewEncoder(w).Encode(messages); err != nil {
+	if err := json.NewEncoder(w).Encode(map[string]any{"messages": messages}); err != nil {
 		ctx.Logger.WithError(err).Error("Errore durante la codifica JSON dei messaggi")
 	}
 }

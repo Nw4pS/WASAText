@@ -46,6 +46,26 @@ func (db *appdbimpl) GetConversation(requesterID string, convID int) ([]Message,
 		return nil, errors.New("operazione negata: l'utente non fa parte della conversazione")
 	}
 
+	// Segna come letti da requesterID solo i messaggi di questa conversazione non ancora marcati 'read'
+	// (i trigger su Messaggi_stato aggiornano automaticamente Messaggi.stato quando tutti i destinatari li hanno letti)
+	_, err = db.c.Exec(`
+		INSERT INTO Messaggi_stato (messaggio, utente, stato)
+		SELECT m.id, ?, 'read'
+		FROM Messaggi m
+		WHERE m.conversazione = ?
+		  AND m.utente != ?
+		  AND NOT EXISTS (
+		      SELECT 1 FROM Messaggi_stato ms
+		      WHERE ms.messaggio = m.id
+		        AND ms.utente = ?
+		        AND ms.stato = 'read'
+		  )
+		ON CONFLICT(messaggio, utente) DO UPDATE SET stato = 'read'
+	`, requesterID, convID, requesterID, requesterID)
+	if err != nil {
+		return nil, fmt.Errorf("errore durante l'aggiornamento lettura messaggi: %w", err)
+	}
+
 	// estraggo i messaggi in ordine cronologico inverso
 	// faccio una join con Utenti per restituire lo username richiesto dal frontend[cite: 13, 20]
 	rows, err := db.c.Query(`
@@ -76,9 +96,6 @@ func (db *appdbimpl) GetConversation(requesterID string, convID int) ([]Message,
 		if err != nil {
 			return nil, fmt.Errorf("errore nello scan del messaggio: %w", err)
 		}
-		if err = rows.Err(); err != nil {
-			return nil, fmt.Errorf("errore durante l'iterazione delle righe: %w", err)
-		}
 
 		// Conversione tipi SQLite (INTEGER) in tipi Go (bool / *int)[cite: 20]
 		msg.IsImage = isImg != 0
@@ -89,13 +106,25 @@ func (db *appdbimpl) GetConversation(requesterID string, convID int) ([]Message,
 			msg.AnswerTo = &val
 		}
 
-		// 3. Estrazione delle reazioni per questo messaggio
-		msg.Reactions, err = db.getReactionsForMessage(msg.ID)
+		messages = append(messages, msg)
+	}
+
+	if err = rows.Err(); err != nil {
+		return nil, fmt.Errorf("errore durante l'iterazione delle righe: %w", err)
+	}
+
+	// Chiude esplicitamente le rows dei messaggi prima di interrogare le reazioni,
+	// liberando la connessione SQLite ed evitando query annidate
+	if err = rows.Close(); err != nil {
+		return nil, fmt.Errorf("errore durante la chiusura delle righe messaggi: %w", err)
+	}
+
+	// 3. Estrazione delle reazioni per ciascun messaggio
+	for i := range messages {
+		messages[i].Reactions, err = db.getReactionsForMessage(messages[i].ID)
 		if err != nil {
 			return nil, fmt.Errorf("errore nel recupero delle reactions: %w", err)
 		}
-
-		messages = append(messages, msg)
 	}
 
 	// Se non ci sono messaggi, inizializza un array vuoto anziché nil per rispettare il JSON "[]"

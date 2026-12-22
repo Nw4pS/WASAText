@@ -41,3 +41,12 @@ func (db *appdbimpl) SearchUsers(username string) ([]User, error) {
 
 	return users, nil
 }
+
+func (db *appdbimpl) UserExists(userID string) (bool, error) {
+	var count int
+	err := db.c.QueryRow("SELECT COUNT(*) FROM Utenti WHERE id = ?", userID).Scan(&count)
+	if err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}

@@ -7,12 +7,11 @@
 		"build-prod": "yarn install --immutable --immutable-cache && vite build --mode production",
 		"build-embed": "yarn install --immutable --immutable-cache && vite build --mode production --base=/dashboard/",
 		"preview": "vite preview --port 4173",
-
 		"lint": "node node_modules/eslint/bin/eslint.js ."
-
 	},
 	"dependencies": {
 		"axios": "0.28.0",
+		"emojibase-data": "^18.0.0",
 		"vue": "^3.2.37",
 		"vue-router": "^4.1.3"
 	},

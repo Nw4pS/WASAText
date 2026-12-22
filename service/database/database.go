@@ -41,6 +41,7 @@ type AppDatabase interface {
 	GetName() (string, error)
 	SetName(name string) error
 	DoLogin(username string) (string, error)
+	UserExists(userID string) (bool, error)
 	SearchUsers(username string) ([]User, error)
 	SetPropic(identifier string, ProPic string) error
 	CreateConversation(identifier string, username string) (int, error)
@@ -109,10 +110,18 @@ func New(db *sql.DB) (AppDatabase, error) {
 							FOREIGN KEY(conversazione) REFERENCES Conversazioni(id),
 							FOREIGN KEY (risposta_a) REFERENCES Messaggi(id)
 							);
+					CREATE TABLE IF NOT EXISTS Messaggi_stato(
+							messaggio INTEGER NOT NULL,
+							utente TEXT NOT NULL,
+							stato TEXT CHECK( stato IN ('sent','received','read')) NOT NULL DEFAULT 'sent',
+							PRIMARY KEY (messaggio, utente),
+							FOREIGN KEY(messaggio) REFERENCES Messaggi(id) ON DELETE CASCADE,
+							FOREIGN KEY(utente) REFERENCES Utenti(id) ON DELETE CASCADE
+							);
 					CREATE TABLE IF NOT EXISTS Reaction(
 							utente TEXT NOT NULL,
 							messaggio INTEGER NOT NULL,
-							contenuto TEXT NOT NULL CHECK(length(contenuto) >= 1 AND length(contenuto) <= 8),
+							contenuto TEXT NOT NULL CHECK(length(contenuto) >= 1 AND length(contenuto) <= 32),
 							id INTEGER NOT NULL PRIMARY KEY AUTOINCREMENT,
 							FOREIGN KEY(utente) REFERENCES Utenti(id),
 							FOREIGN KEY(Messaggio) REFERENCES Messaggi(id)
@@ -182,6 +191,124 @@ func New(db *sql.DB) (AppDatabase, error) {
 						FOR EACH ROW
 						BEGIN
 							DELETE FROM Conversazioni WHERE id = OLD.id;
+						END;
+
+					CREATE TRIGGER IF NOT EXISTS trg_update_messaggio_stato_after_insert
+						AFTER INSERT ON Messaggi_stato
+						FOR EACH ROW
+						BEGIN
+							UPDATE Messaggi
+							SET stato = 'read'
+							WHERE id = NEW.messaggio
+							  AND stato != 'read'
+							  AND EXISTS (
+								  SELECT 1 FROM (
+									  SELECT utente FROM Ut_dir WHERE diretto = Messaggi.conversazione
+									  UNION
+									  SELECT utente FROM Ut_grup WHERE gruppo = Messaggi.conversazione
+								  ) dest
+								  WHERE dest.utente != Messaggi.utente
+							  )
+							  AND NOT EXISTS (
+								  SELECT 1 FROM (
+									  SELECT utente FROM Ut_dir WHERE diretto = Messaggi.conversazione
+									  UNION
+									  SELECT utente FROM Ut_grup WHERE gruppo = Messaggi.conversazione
+								  ) dest
+								  WHERE dest.utente != Messaggi.utente
+									AND NOT EXISTS (
+										SELECT 1 FROM Messaggi_stato ms
+										WHERE ms.messaggio = Messaggi.id
+										  AND ms.utente = dest.utente
+										  AND ms.stato = 'read'
+									)
+							  );
+
+							UPDATE Messaggi
+							SET stato = 'received'
+							WHERE id = NEW.messaggio
+							  AND stato = 'sent'
+							  AND EXISTS (
+								  SELECT 1 FROM (
+									  SELECT utente FROM Ut_dir WHERE diretto = Messaggi.conversazione
+									  UNION
+									  SELECT utente FROM Ut_grup WHERE gruppo = Messaggi.conversazione
+								  ) dest
+								  WHERE dest.utente != Messaggi.utente
+							  )
+							  AND NOT EXISTS (
+								  SELECT 1 FROM (
+									  SELECT utente FROM Ut_dir WHERE diretto = Messaggi.conversazione
+									  UNION
+									  SELECT utente FROM Ut_grup WHERE gruppo = Messaggi.conversazione
+								  ) dest
+								  WHERE dest.utente != Messaggi.utente
+									AND NOT EXISTS (
+										SELECT 1 FROM Messaggi_stato ms
+										WHERE ms.messaggio = Messaggi.id
+										  AND ms.utente = dest.utente
+										  AND ms.stato IN ('received', 'read')
+									)
+							  );
+						END;
+
+					CREATE TRIGGER IF NOT EXISTS trg_update_messaggio_stato_after_update
+						AFTER UPDATE OF stato ON Messaggi_stato
+						FOR EACH ROW
+						BEGIN
+							UPDATE Messaggi
+							SET stato = 'read'
+							WHERE id = NEW.messaggio
+							  AND stato != 'read'
+							  AND EXISTS (
+								  SELECT 1 FROM (
+									  SELECT utente FROM Ut_dir WHERE diretto = Messaggi.conversazione
+									  UNION
+									  SELECT utente FROM Ut_grup WHERE gruppo = Messaggi.conversazione
+								  ) dest
+								  WHERE dest.utente != Messaggi.utente
+							  )
+							  AND NOT EXISTS (
+								  SELECT 1 FROM (
+									  SELECT utente FROM Ut_dir WHERE diretto = Messaggi.conversazione
+									  UNION
+									  SELECT utente FROM Ut_grup WHERE gruppo = Messaggi.conversazione
+								  ) dest
+								  WHERE dest.utente != Messaggi.utente
+									AND NOT EXISTS (
+										SELECT 1 FROM Messaggi_stato ms
+										WHERE ms.messaggio = Messaggi.id
+										  AND ms.utente = dest.utente
+										  AND ms.stato = 'read'
+									)
+							  );
+
+							UPDATE Messaggi
+							SET stato = 'received'
+							WHERE id = NEW.messaggio
+							  AND stato = 'sent'
+							  AND EXISTS (
+								  SELECT 1 FROM (
+									  SELECT utente FROM Ut_dir WHERE diretto = Messaggi.conversazione
+									  UNION
+									  SELECT utente FROM Ut_grup WHERE gruppo = Messaggi.conversazione
+								  ) dest
+								  WHERE dest.utente != Messaggi.utente
+							  )
+							  AND NOT EXISTS (
+								  SELECT 1 FROM (
+									  SELECT utente FROM Ut_dir WHERE diretto = Messaggi.conversazione
+									  UNION
+									  SELECT utente FROM Ut_grup WHERE gruppo = Messaggi.conversazione
+								  ) dest
+								  WHERE dest.utente != Messaggi.utente
+									AND NOT EXISTS (
+										SELECT 1 FROM Messaggi_stato ms
+										WHERE ms.messaggio = Messaggi.id
+										  AND ms.utente = dest.utente
+										  AND ms.stato IN ('received', 'read')
+									)
+							  );
 						END;
 					`
 		_, err = db.Exec(sqlStmt)

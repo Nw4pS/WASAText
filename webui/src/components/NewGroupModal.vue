@@ -1,7 +1,72 @@
 <template>
-  <div class="modal-overlay">
+  <div class="modal-overlay" @click.self="$emit('chiudi')">
     <div class="modal-content card p-4 shadow">
-      <h5 class="mb-3">Crea un nuovo gruppo</h5>
+      <div class="d-flex justify-content-between align-items-center mb-3">
+        <h5 class="m-0 fw-bold">Crea un nuovo gruppo</h5>
+        <button
+          type="button"
+          class="btn-close"
+          aria-label="Chiudi"
+          @click="$emit('chiudi')"
+        />
+      </div>
+
+      <!-- Avatar Foto Gruppo (opzionale) -->
+      <div class="my-2 d-flex flex-column align-items-center">
+        <div
+          class="position-relative group-pic-wrapper mb-2"
+          title="Clicca per scegliere l'immagine del gruppo (opzionale)"
+          @click="apriSelettoreFoto"
+        >
+          <img
+            v-if="fotoGruppo"
+            :src="fotoGruppo"
+            class="rounded-circle shadow-sm border group-img"
+            alt="Foto Gruppo"
+          >
+          <div
+            v-else
+            class="rounded-circle bg-primary text-white d-flex justify-content-center align-items-center shadow-sm group-placeholder"
+          >
+            {{ nomeGruppo.trim() ? nomeGruppo.trim().charAt(0).toUpperCase() : '?' }}
+          </div>
+          <div class="group-pic-overlay rounded-circle d-flex justify-content-center align-items-center">
+            <span class="small text-white fw-bold">{{ fotoGruppo ? 'Cambia' : 'Scegli' }}</span>
+          </div>
+        </div>
+
+        <input
+          ref="fileInputGruppo"
+          type="file"
+          accept="image/*"
+          class="d-none"
+          @change="selezionaFotoGruppo"
+        >
+        <div class="d-flex gap-2">
+          <button
+            type="button"
+            class="btn btn-sm btn-outline-secondary"
+            :disabled="inCreazione"
+            @click="apriSelettoreFoto"
+          >
+            {{ fotoGruppo ? 'Cambia foto gruppo' : 'Aggiungi foto (opzionale)' }}
+          </button>
+          <button
+            v-if="fotoGruppo"
+            type="button"
+            class="btn btn-sm btn-outline-danger"
+            :disabled="inCreazione"
+            @click="rimuoviFotoGruppo"
+          >
+            Rimuovi
+          </button>
+        </div>
+      </div>
+
+      <!-- Feedback Errore -->
+      <div v-if="messaggioErrore" class="alert alert-danger py-1 px-2 small mb-2 text-start">
+        {{ messaggioErrore }}
+      </div>
       
       <!-- Nome del gruppo -->
       <div class="mb-3">
@@ -19,7 +84,7 @@
         <label class="form-label fw-bold">Cerca o seleziona utenti da aggiungere</label>
         <input 
           v-model="queryRicerca" 
-          @input="eseguiRicerca" 
+          @input="gestisciInputRicerca" 
           type="text" 
           class="form-control" 
           placeholder="Filtra per username..." 
@@ -75,9 +140,9 @@
           type="button" 
           @click="confermaCreazione" 
           class="btn btn-success btn-sm"
-          :disabled="!nomeGruppo.trim() || membriSelezionati.length === 0"
+          :disabled="!nomeGruppo.trim() || membriSelezionati.length === 0 || inCreazione"
         >
-          Crea Gruppo
+          {{ inCreazione ? 'Creazione...' : 'Crea Gruppo' }}
         </button>
       </div>
     </div>
@@ -95,13 +160,18 @@ export default {
       default: ''
     }
   },
+  emits: ['chiudi', 'fatto'],
   data() {
     return {
       nomeGruppo: '',
+      fotoGruppo: '',
       queryRicerca: '',
       tuttiGliUtenti: [],
       membriSelezionati: [],
-      caricamento: false
+      caricamento: false,
+      inCreazione: false,
+      messaggioErrore: '',
+      timerRicerca: null
     };
   },
   computed: {
@@ -119,6 +189,36 @@ export default {
     }
   },
   methods: {
+    apriSelettoreFoto() {
+      this.$refs.fileInputGruppo.click();
+    },
+    selezionaFotoGruppo(event) {
+      const file = event.target.files[0];
+      if (!file) return;
+
+      this.messaggioErrore = '';
+      const reader = new FileReader();
+      reader.onload = () => {
+        this.fotoGruppo = reader.result;
+        event.target.value = '';
+      };
+      reader.onerror = () => {
+        this.messaggioErrore = "Errore durante la lettura del file immagine.";
+        event.target.value = '';
+      };
+      reader.readAsDataURL(file);
+    },
+    rimuoviFotoGruppo() {
+      this.fotoGruppo = '';
+      this.messaggioErrore = '';
+    },
+    // Ricerca contatti con Debounce di 300ms anti-race condition
+    gestisciInputRicerca() {
+      if (this.timerRicerca) clearTimeout(this.timerRicerca);
+      this.timerRicerca = setTimeout(() => {
+        this.eseguiRicerca();
+      }, 300);
+    },
     // Chiama GET /users (con o senza parametro username)
     async eseguiRicerca() {
       this.caricamento = true;
@@ -126,7 +226,7 @@ export default {
         const q = this.queryRicerca.trim();
         const url = q ? `/users?username=${encodeURIComponent(q)}` : '/users';
         const res = await api.get(url);
-        this.tuttiGliUtenti = Array.isArray(res.data) ? res.data : [];
+        this.tuttiGliUtenti = Array.isArray(res.data?.users) ? res.data.users : [];
       } catch (err) {
         console.error("Errore nel recupero utenti per gruppo:", err);
       } finally {
@@ -142,21 +242,35 @@ export default {
       this.membriSelezionati.splice(indice, 1);
     },
     async confermaCreazione() {
+      this.messaggioErrore = '';
+      this.inCreazione = true;
       try {
-        await api.post('/groups', {
+        const res = await api.post('/groups', {
           name: this.nomeGruppo.trim(),
           members: this.membriSelezionati
         });
+
+        if (this.fotoGruppo && res.data && res.data.id) {
+          await api.put(`/groups/${res.data.id}/photo`, {
+            picture: this.fotoGruppo
+          });
+        }
+
         this.$emit('fatto');
       } catch (err) {
-        alert("Errore durante la creazione del gruppo.");
+        this.messaggioErrore = "Errore durante la creazione del gruppo.";
         console.error(err);
+      } finally {
+        this.inCreazione = false;
       }
     }
   },
   mounted() {
     // Carica immediatamente tutti gli utenti appena il modale viene aperto
     this.eseguiRicerca();
+  },
+  beforeUnmount() {
+    if (this.timerRicerca) clearTimeout(this.timerRicerca);
   }
 };
 </script>
@@ -174,10 +288,46 @@ export default {
 .modal-content {
   width: 450px;
   max-width: 95%;
+  background-color: #ffffff !important;
+  color: #212529 !important;
+  border: none;
+  max-height: 90vh;
+  overflow-y: auto;
 }
 .utenti-box {
   min-height: 52px;
   max-height: 140px;
   overflow-y: auto;
+  background-color: #f8f9fa !important;
+  border: 1px solid #ced4da !important;
+}
+.group-pic-wrapper {
+  width: 90px;
+  height: 90px;
+  cursor: pointer;
+}
+.group-img {
+  width: 90px;
+  height: 90px;
+  object-fit: cover;
+}
+.group-placeholder {
+  width: 90px;
+  height: 90px;
+  font-size: 2.2rem;
+  font-weight: bold;
+}
+.group-pic-overlay {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  background-color: rgba(0, 0, 0, 0.45);
+  opacity: 0;
+  transition: opacity 0.2s ease-in-out;
+}
+.group-pic-wrapper:hover .group-pic-overlay {
+  opacity: 1;
 }
 </style>

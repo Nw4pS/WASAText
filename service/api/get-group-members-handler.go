@@ -48,8 +48,16 @@ func (rt *_router) getGroupMembers(w http.ResponseWriter, r *http.Request, ps ht
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 
+	if members == nil {
+		members = make([]string, 0)
+	}
+
 	// scrivo il body della risposta (la lista utenti)
-	if err := json.NewEncoder(w).Encode(members); err != nil {
+	if err := json.NewEncoder(w).Encode(struct {
+		Members []string `json:"members"`
+	}{
+		Members: members,
+	}); err != nil {
 		ctx.Logger.WithError(err).Error("Errore durante la codifica della risposta JSON")
 		return
 	}

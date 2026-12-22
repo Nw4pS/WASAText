@@ -25,9 +25,17 @@
         <strong class="mb-1 text-truncate">{{ conv.name }}</strong>
         <small class="text-muted">{{ formattaData(conv.lastMessageDate) }}</small>
       </div>
-      <p class="mb-0 text-muted text-truncate small">
-        {{ conv.lastMessagePreview || 'Nessun messaggio' }}
-      </p>
+      <div class="d-flex justify-content-between align-items-center gap-2">
+        <p class="mb-0 text-muted text-truncate small">
+          {{ conv.lastMessagePreview || 'Nessun messaggio' }}
+        </p>
+        <span
+          v-if="conv.unreadCount > 0"
+          class="badge rounded-pill bg-success"
+        >
+          {{ conv.unreadCount > 9 ? '9+' : conv.unreadCount }}
+        </span>
+      </div>
     </div>
   </button>
 </template>
